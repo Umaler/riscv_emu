@@ -2,3 +2,5 @@
 cmake-build*/*
 *.bkp
 *.dtmp
+*.save
+*.layout
