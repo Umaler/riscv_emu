@@ -37,7 +37,7 @@ public:
         EXTENTIONS_N
     };
 
-    virtual void setMemory(std::shared_ptr<RAM> ram) = 0;
+    virtual void setMemory(std::shared_ptr<RAMBase> ram) = 0;
 
     virtual BasicExtension getBasicExtentionType() const = 0;
     virtual ExtentionBase* getBasicExtention() = 0;
@@ -52,7 +52,7 @@ public:
 class ExtentionBase {
 public:
 
-    virtual void execute(InstructionsVariant instruction,
+    virtual void execute(inst_type::InstructionsVariant instruction,
                          CPUBase* cpu) = 0;
 
 };

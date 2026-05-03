@@ -10,11 +10,11 @@ namespace rv_emu {
 
 class RAMBase {
 public:
-    using byte       = std::array<1,  std::byte>;
-    using halfword   = std::array<2,  std::byte>;
-    using word       = std::array<4,  std::byte>;
-    using doubleword = std::array<8,  std::byte>;
-    using quadword   = std::array<16, std::byte>;
+    using byte       = std::array<std::byte, 1>;
+    using halfword   = std::array<std::byte, 2>;
+    using word       = std::array<std::byte, 4>;
+    using doubleword = std::array<std::byte, 8>;
+    using quadword   = std::array<std::byte, 16>;
 
     enum class MemoryCellStatus : std::uint8_t {
         mainMemory = 0,

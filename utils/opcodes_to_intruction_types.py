@@ -1,49 +1,92 @@
-#!/usr/bin/env python3
 import re
 import sys
+import argparse
+from pathlib import Path
+from collections import defaultdict
 
-def parse_opcode_file(filepath):
-    opcode_map = {}
 
+def detect_format(line):
+    if re.search(r'\bimm20\b', line):
+        return "U"
+    if re.search(r'\bjimm20\b', line):
+        return "J"
+    if re.search(r'\bbimm12hi\b', line):
+        return "B"
+    if re.search(r'\bimm12hi\b', line) and not re.search(r'\bbimm12hi\b', line) and re.search(r'\brs2\b', line) and not re.search(r'\brd\b', line):
+        return "S"
+    if re.search(r'\brd\b', line) and re.search(r'\brs1\b', line) and re.search(r'\brs2\b', line) and not re.search(r'\bimm', line):
+        return "R"
+    if re.search(r'\bimm12\b', line) and not re.search(r'\bimm12hi\b', line):
+        return "I"
+    return None
+
+
+def parse_opcode_file(filepath, opcode_map):
     with open(filepath, 'r') as f:
         for line in f:
             line = line.strip()
-            if not line or line.startswith('#') or line.startswith('$pseudo_op'):
-                continue  # Пропускаем комментарии и псевдоинструкции
+            if not line or line.startswith('#'):
+                continue
+            # Пропускаем макросы, псевдоинструкции и импорты
+            if line.startswith('$'):
+                continue
 
-            parts = line.split()
-            mnemonic = parts[0]
+            # Ищем опкод в любом поддерживаемом формате
+            opcode_match = re.search(r'(?:6\.\.2|op)\s*=\s*(?:0x([0-9a-fA-F]+)|0b([01]+))', line)
+            if not opcode_match:
+                continue
 
-            # Извлекаем биты 6..2 и 1..0
-            hi_match = re.search(r'6\.\.2=0x([0-9a-fA-F]+)', line)
-            lo_match = re.search(r'1\.\.0=3', line)
-
-            if not hi_match and not lo_match:
-                continue  # Пропускаем инструкции без явного опкода
-
-            # Собираем 7-битный опкод: (hi << 2) | lo
-            opcode_val = (int(hi_match.group(1), 16) << 2) | 0x3
-            opcode_hex = f"0x{opcode_val:02X}"
-
-            # Определяем формат по ключевым словам полей
-            if re.search(r'\bimm20\b', line) and re.search(r'\brd\b', line) and not re.search(r'\brs1\b', line):
-                fmt = "U"
-            elif re.search(r'\bjimm20\b', line) and re.search(r'\brd\b', line):
-                fmt = "J"
-            elif re.search(r'\bbimm12hi\b', line) and re.search(r'\bbimm12lo\b', line):
-                fmt = "B"
-            elif re.search(r'\bimm12hi\b', line) and re.search(r'\bimm12lo\b', line):
-                fmt = "S"
-            elif re.search(r'\brd\b', line) and re.search(r'\brs1\b', line) and re.search(r'\brs2\b', line) and not re.search(r'\bimm', line):
-                fmt = "R"
+            # Собираем 7-битный опкод
+            hex_val = opcode_match.group(1)
+            bin_val = opcode_match.group(2)
+            if hex_val:
+                opcode_val = int(hex_val, 16) << 2 | 0x3
             else:
-                fmt = "I"  # Loads, ALU-immediate, JALR, SYSTEM, FENCE
+                opcode_val = int(bin_val, 2) << 2 | 0x3
 
-            if opcode_hex not in opcode_map:
-                opcode_map[opcode_hex] = {"formats": set(), "examples": []}
+            opcode_hex = f"0x{opcode_val:02X}"
+            fmt = detect_format(line)
+            if not fmt: # странный формат
+                continue
 
-            opcode_map[opcode_hex]["formats"].add(fmt)
-            if len(opcode_map[opcode_hex]["examples"]) < 4:
-                opcode_map[opcode_hex]["examples"].append(mnemonic)
+            mnemonic = line.split()[0]
 
-    return opcode_map
+            entry = opcode_map.setdefault(opcode_hex, {"formats": set(), "examples": []})
+            entry["formats"].add(fmt)
+            if len(entry["examples"]) < 4:
+                entry["examples"].append(mnemonic)
+
+
+def main():
+    parser = argparse.ArgumentParser(description="op files parser")
+    parser.add_argument("path", help="Path to extensions/ directory")
+    parser.add_argument("--human_readable", help="Should script print human readable table", required=False, default=True)
+    parser.add_argument("--array_mapping", help="Should script print code array", required=False, default=True)
+    args = parser.parse_args()
+
+    opcodes = {}
+    for file_path in Path(args.path).rglob("*"):
+        if file_path.is_file() and file_path.suffix == "":
+            parse_opcode_file(file_path, opcodes)
+
+    if args.human_readable:
+        print(f"{'Opcode':<10} | {'Format':<10} | {'Examples'}")
+        print("-" * 50)
+        for op in sorted(opcodes.keys(), key=lambda x: int(x, 16)):
+            fmts = ", ".join(sorted(opcodes[op]["formats"]))
+            examples = ", ".join(opcodes[op]["examples"])
+            print(f"{op:<10} | {fmts:<10} | {examples}")
+
+    if args.array_mapping:
+        print()
+        for i in range(32): # 32 is number of possible opcodes
+            i_as_str = f"0x{(i << 2 | 3):02X}"
+            if i_as_str in opcodes:
+                print(f"inst_type::{list(opcodes[i_as_str]["formats"])[0]}(),")
+            else:
+                print("std::nullopt,")
+            if (i + 1) % 4 == 0: # just for beauty
+                print()
+
+if __name__ == "__main__":
+    main()
